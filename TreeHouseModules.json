@@ -1,0 +1,15 @@
+{
+  "SchemaVersion": 1,
+  "Modules": [
+    {
+      "InternalName": "MagicPotTimer",
+      "Name": "众包史官",
+      "Author": "斯菲因",
+      "Description": "依赖众包网及本地数据进行CD记录及播报，支持一键喊话报时。覆盖新月岛、优雷卡、天佑女王。",
+      "Version": "1.0.0",
+      "MinimumOmniVersion": "1.1.1.8",
+      "File": "Modules/MagicPotTimer.cs",
+      "Sha256": "D0F210F8F9252FF17525BE3F4CC83B68B749304430F39F27E89421A21ED23C00"
+    }
+  ]
+}
