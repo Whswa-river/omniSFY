@@ -146,15 +146,6 @@ internal sealed class SnapshotEvent
     public long? LastSpawnedAt { get; set; }
 }
 
-[Serializable]
-public sealed class MagicPotTimerConfig
-{
-    public int DataCenterId { get; set; } = 101;
-    public bool UseAutoDetect { get; set; } = true;
-    public long ManualInstanceId { get; set; }
-    public bool ShowOverlay { get; set; } = false;
-}
-
 internal sealed class MagicPotClient
 {
     // article/0002: 读数据用 HTTP 订阅 + 快照轮询，禁止 WebSocket 直连。
@@ -1137,10 +1128,10 @@ internal static class ChatHelper
 }
 internal sealed class MagicPotTimerPanel
 {
-    private readonly MagicPotTimerConfig Config;
+    private readonly MagicPotTimer.Settings Config;
     private readonly Func<string, string> Tr;
 
-    public MagicPotTimerPanel(MagicPotTimerConfig config, Func<string, string> tr)
+    public MagicPotTimerPanel(MagicPotTimer.Settings config, Func<string, string> tr)
     {
         Config = config;
         Tr = tr;
@@ -1237,7 +1228,16 @@ public sealed class MagicPotTimer : OmniModuleBase
 
     public override bool HasSettings => true;
 
-    private MagicPotTimerConfig config = new();
+    // 宿主约定：配置必须使用模块内嵌套的 Settings 类型，绑定成员固定命名为 config。
+    public sealed class Settings
+    {
+        public int DataCenterId { get; set; } = 101;
+        public bool UseAutoDetect { get; set; } = true;
+        public long ManualInstanceId { get; set; }
+        public bool ShowOverlay { get; set; } = false;
+    }
+
+    private Settings config = new();
     private MagicPotClient Client = new();
     private MagicPotTimerPanel? Panel;
     private CancellationTokenSource? Cts;
