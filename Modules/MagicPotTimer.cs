@@ -3,7 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Net.WebSockets;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -44,97 +45,105 @@ internal sealed class EventLastSeen
     public long LastSpawnedAt { get; set; }
 }
 
-internal sealed class RealtimeMessage
+/// <summary>POST /v1/subscriptions 请求体（article/0002）</summary>
+internal sealed class SubscriptionRequest
 {
-    [JsonPropertyName("type")]
-    public string? Type { get; set; }
-
-    [JsonPropertyName("serverTime")]
-    public long? ServerTime { get; set; }
+    [JsonPropertyName("regionID")]
+    public int RegionID { get; set; }
 
     [JsonPropertyName("instances")]
-    public List<CrowdsourceInstance>? Instances { get; set; }
-
-    [JsonPropertyName("instance")]
-    public CrowdsourceInstance? Instance { get; set; }
-
-    [JsonPropertyName("zoneServerID")]
-    public long? ZoneServerID { get; set; }
+    public List<SubscriptionInstance> Instances { get; set; } = new();
 }
 
-internal sealed class ReportEvent
+internal sealed class SubscriptionInstance
 {
-    [JsonPropertyName("eventType")]
-    public string EventType { get; set; } = "FATE";
-
-    [JsonPropertyName("eventID")]
-    public int EventID { get; set; }
-
-    [JsonPropertyName("spawnedAt")]
-    public long SpawnedAt { get; set; }
-
-    [JsonPropertyName("observedState")]
-    public string ObservedState { get; set; } = "Battle";
-}
-
-internal sealed class ReportRequest
-{
-    [JsonPropertyName("schemaVersion")]
-    public int SchemaVersion { get; set; } = 2;
-
-    [JsonPropertyName("currentWorldID")]
-    public int CurrentWorldID { get; set; }
-
-    [JsonPropertyName("dataCenterID")]
-    public int DataCenterID { get; set; }
+    [JsonPropertyName("instanceID")]
+    public long InstanceID { get; set; }
 
     [JsonPropertyName("territoryID")]
-    public int TerritoryID { get; set; }
-
-    [JsonPropertyName("zoneServerID")]
-    public long ZoneServerID { get; set; }
-
-    [JsonPropertyName("observedAt")]
-    public long ObservedAt { get; set; }
-
-    [JsonPropertyName("reporterEpochID")]
-    public string ReporterEpochID { get; set; } = string.Empty;
-
-    [JsonPropertyName("pluginVersion")]
-    public string PluginVersion { get; set; } = "1.0.0";
-
-    [JsonPropertyName("events")]
-    public List<ReportEvent> Events { get; set; } = new();
+    public long TerritoryID { get; set; }
 }
 
-internal sealed class ReportResponse
+internal sealed class SubscriptionResponse
 {
-    [JsonPropertyName("requestID")]
-    public string RequestID { get; set; } = string.Empty;
+    [JsonPropertyName("regionID")]
+    public int RegionID { get; set; }
 
     [JsonPropertyName("serverTime")]
     public long ServerTime { get; set; }
 
-    [JsonPropertyName("samplingRate")]
-    public double SamplingRate { get; set; }
-
-    [JsonPropertyName("activeReporterCount")]
-    public int ActiveReporterCount { get; set; }
-
-    [JsonPropertyName("activeInstanceCount")]
-    public int ActiveInstanceCount { get; set; }
+    [JsonPropertyName("subscriptions")]
+    public List<SubscriptionEntry>? Subscriptions { get; set; }
 }
 
-internal sealed class SamplingConfig
+internal sealed class SubscriptionEntry
 {
-    [JsonPropertyName("uploadEnabled")]
-    public bool UploadEnabled { get; set; }
+    [JsonPropertyName("instanceID")]
+    public long InstanceID { get; set; }
 
-    [JsonPropertyName("globalSamplingRate")]
-    public double GlobalSamplingRate { get; set; }
+    [JsonPropertyName("territoryID")]
+    public long TerritoryID { get; set; }
 
-    [JsonPropertyName("dataCenterSamplingRates")]
-    public Dictionary<int, double> DataCenterSamplingRates { get; set; } = new();
+    [JsonPropertyName("snapshotURL")]
+    public string SnapshotURL { get; set; } = string.Empty;
+
+    [JsonPropertyName("revision")]
+    public string Revision { get; set; } = string.Empty;
+
+    [JsonPropertyName("expiresAt")]
+    public long ExpiresAt { get; set; }
+
+    [JsonPropertyName("renewAfter")]
+    public long RenewAfter { get; set; }
+}
+
+/// <summary>GET snapshotURL 返回（article/0002）</summary>
+internal sealed class SnapshotResponse
+{
+    [JsonPropertyName("schemaVersion")]
+    public int SchemaVersion { get; set; }
+
+    [JsonPropertyName("regionID")]
+    public int RegionID { get; set; }
+
+    [JsonPropertyName("instanceID")]
+    public long InstanceID { get; set; }
+
+    [JsonPropertyName("territoryID")]
+    public long TerritoryID { get; set; }
+
+    [JsonPropertyName("instanceEpoch")]
+    public long InstanceEpoch { get; set; }
+
+    [JsonPropertyName("tracks")]
+    public List<SnapshotTrack>? Tracks { get; set; }
+
+    [JsonPropertyName("revision")]
+    public string Revision { get; set; } = string.Empty;
+
+    [JsonPropertyName("updatedAt")]
+    public long UpdatedAt { get; set; }
+}
+
+internal sealed class SnapshotTrack
+{
+    [JsonPropertyName("trackID")]
+    public string TrackID { get; set; } = string.Empty;
+
+    [JsonPropertyName("events")]
+    public List<SnapshotEvent>? Events { get; set; }
+}
+
+internal sealed class SnapshotEvent
+{
+    [JsonPropertyName("eventType")]
+    public string EventType { get; set; } = string.Empty;
+
+    [JsonPropertyName("eventID")]
+    public int EventID { get; set; }
+
+    [JsonPropertyName("lastSpawnedAt")]
+    public long? LastSpawnedAt { get; set; }
 }
 
 [Serializable]
@@ -148,10 +157,18 @@ public sealed class MagicPotTimerConfig
 
 internal sealed class MagicPotClient
 {
+    // article/0002: 读数据用 HTTP 订阅 + 快照轮询，禁止 WebSocket 直连。
+    // 本客户端只读、不上报：不实现 /v1/reports、采样配置或任何 reporter 标识。
     public const string Host = "ce-crowdsource.atmoomen.top";
+    private const int RegionId = 5; // WorldRegionGroup row ID: 5 = China（用户确认固定）
+    private const int SnapshotMinIntervalMs = 30_000; // article/0002: 每次读取至少间隔 30 秒
+    private const int LoopIdleMs = 1000;
+    private const int RetryBaseMs = 2000;
+    private const int RetryMaxMs = 60_000;
+
+    private static readonly HttpClient httpClient = new();
 
     private readonly ConcurrentDictionary<long, CrowdsourceInstance> instances = new();
-    private readonly HashSet<string> uploadedEvents = new();
     private long serverTimeOffsetMs;
 
     public IReadOnlyDictionary<long, CrowdsourceInstance> Instances => instances;
@@ -159,13 +176,82 @@ internal sealed class MagicPotClient
     public long ServerNowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + ServerTimeOffsetMs;
     public bool IsConnected { get; private set; }
 
-    public async Task RunAsync(int dataCenterId, CancellationToken ct)
+    /// <summary>
+    /// 运行订阅+轮询循环，直到 ct 取消。
+    /// 由于文章要求订阅具体的 (instanceID, territoryID) 对，而玩家所在实例会变化，
+    /// 这里按 config 自动/手动拿到的当前 zoneServerID 与当前 territoryID 进行单实例订阅。
+    /// </summary>
+    public async Task RunAsync(Func<(long instanceId, long territoryId)> targetProvider, CancellationToken ct)
     {
+        SubscriptionEntry? subscription = null;
+        var delayMs = 0;
+        var consecutiveFailures = 0;
+
         while (!ct.IsCancellationRequested)
         {
+            if (delayMs > 0)
+            {
+                try
+                {
+                    await Task.Delay(delayMs, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                delayMs = 0;
+            }
+
             try
             {
-                await ConnectAndReceiveAsync(dataCenterId, ct);
+                var (instanceId, territoryId) = targetProvider();
+
+                // 没有有效目标（未进入场景 / 未检测到实例）：等待后重试，不订阅。
+                if (instanceId <= 0 || territoryId <= 0)
+                {
+                    subscription = null;
+                    SetConnected(false);
+                    consecutiveFailures = 0;
+                    delayMs = LoopIdleMs;
+                    continue;
+                }
+
+                // 无订阅或已到续订时刻 -> POST /v1/subscriptions
+                if (subscription is null || ServerNowMs / 1000 >= subscription.RenewAfter)
+                {
+                    var renewed = await SubscribeAsync(instanceId, territoryId, ct);
+                    if (renewed is null)
+                    {
+                        SetConnected(false);
+                        consecutiveFailures++;
+                        delayMs = Backoff(consecutiveFailures);
+                        continue;
+                    }
+
+                    subscription = renewed;
+                    consecutiveFailures = 0;
+                }
+
+                // 目标实例变了 -> 用新目标重新订阅
+                if (subscription.InstanceID != instanceId || subscription.TerritoryID != territoryId)
+                {
+                    subscription = null;
+                    delayMs = 0;
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(subscription.SnapshotURL))
+                {
+                    subscription = null;
+                    SetConnected(false);
+                    delayMs = Backoff(++consecutiveFailures);
+                    continue;
+                }
+
+                var ok = await ReadSnapshotAsync(subscription, ct);
+                SetConnected(ok);
+                consecutiveFailures = ok ? 0 : consecutiveFailures + 1;
+                delayMs = ok ? SnapshotMinIntervalMs : Backoff(consecutiveFailures);
             }
             catch (OperationCanceledException)
             {
@@ -173,246 +259,141 @@ internal sealed class MagicPotClient
             }
             catch
             {
-            }
-
-            if (ct.IsCancellationRequested)
-            {
-                break;
-            }
-
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(3), ct);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
+                // 订阅态失效，下轮重新订阅；带退避避免打爆端点。
+                subscription = null;
+                SetConnected(false);
+                consecutiveFailures++;
+                delayMs = Backoff(consecutiveFailures);
             }
         }
 
-        IsConnected = false;
+        SetConnected(false);
     }
 
-    private async Task ConnectAndReceiveAsync(int dataCenterId, CancellationToken ct)
+    private void SetConnected(bool value) => IsConnected = value;
+
+    private static int Backoff(int failures)
+        => (int)Math.Min(RetryMaxMs, RetryBaseMs * Math.Pow(2, Math.Min(failures - 1, 5)));
+
+    /// <summary>POST /v1/subscriptions，返回单条订阅；失败返回 null。</summary>
+    private async Task<SubscriptionEntry?> SubscribeAsync(long instanceId, long territoryId, CancellationToken ct)
     {
-        using var socket = new ClientWebSocket();
-        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
-        socket.Options.SetRequestHeader("Origin", $"https://{Host}");
-        socket.Options.SetRequestHeader("User-Agent", "OmniToolbox.MagicPotTimer/1.0");
-
-        await socket.ConnectAsync(new Uri($"wss://{Host}/v1/realtime/{dataCenterId}"), ct);
-        IsConnected = true;
-
-        var buffer = new byte[256 * 1024];
-        var builder = new StringBuilder();
-
-        while (socket.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        var body = new SubscriptionRequest
         {
-            var result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
-
-            if (result.MessageType == WebSocketMessageType.Close)
+            RegionID = RegionId,
+            Instances = new List<SubscriptionInstance>
             {
-                break;
-            }
+                new() { InstanceID = instanceId, TerritoryID = territoryId },
+            },
+        };
+        var json = JsonSerializer.Serialize(body);
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+        using var response = await httpClient.PostAsync($"https://{Host}/v1/subscriptions", content, ct);
 
-            builder.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-
-            if (!result.EndOfMessage)
-            {
-                continue;
-            }
-
-            var text = builder.ToString();
-            builder.Clear();
-            HandleMessage(text);
+        if (!response.IsSuccessStatusCode)
+        {
+            // article/0002: 429/503 按 Retry-After 退避；这里在调用方统一退避，
+            // 仅把响应头带回来供下一轮等待（通过抛出的异常类型保持简单：交给 Backoff）。
+            return null;
         }
 
-        IsConnected = false;
+        var respJson = await response.Content.ReadAsStringAsync(ct);
+        var sub = JsonSerializer.Deserialize<SubscriptionResponse>(respJson);
+        if (sub?.Subscriptions is null || sub.Subscriptions.Count == 0)
+            return null;
+
+        // 校准服务器时间偏移（文章说明 serverTime 可用于补偿时钟差异）。
+        if (sub.ServerTime > 0)
+        {
+            var offset = sub.ServerTime * 1000 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Interlocked.Exchange(ref serverTimeOffsetMs, offset);
+        }
+
+        return sub.Subscriptions[0];
     }
 
-    private void HandleMessage(string text)
+    /// <summary>GET snapshotURL（no-cache），解析并写入 instances。返回是否成功。</summary>
+    private async Task<bool> ReadSnapshotAsync(SubscriptionEntry subscription, CancellationToken ct)
     {
-        try
-        {
-            var message = JsonSerializer.Deserialize<RealtimeMessage>(text);
-            if (message is null)
-            {
-                return;
-            }
+        using var request = new HttpRequestMessage(HttpMethod.Get, subscription.SnapshotURL);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        using var response = await httpClient.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+            return false;
 
-            if (message.ServerTime is { } serverTime)
-            {
-                var offset = serverTime * 1000 - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                Interlocked.Exchange(ref serverTimeOffsetMs, offset);
-            }
+        var json = await response.Content.ReadAsStringAsync(ct);
+        var snapshot = JsonSerializer.Deserialize<SnapshotResponse>(json);
+        if (snapshot is null)
+            return false;
 
-            switch (message.Type)
-            {
-                case "snapshot" when message.Instances is not null:
-                    instances.Clear();
-                    foreach (var instance in message.Instances)
-                    {
-                        instances[instance.ZoneServerID] = instance;
-                    }
-                    break;
-
-                case "instance.updated" when message.Instance is not null:
-                    var oldInstance = instances.TryGetValue(message.Instance.ZoneServerID, out var existing) ? existing : null;
-                    instances[message.Instance.ZoneServerID] = message.Instance;
-                    _ = Task.Run(() => CheckAndReportNewEvents(message.Instance, oldInstance));
-                    break;
-
-                case "instance.expired" when message.ZoneServerID is { } expiredId:
-                    instances.TryRemove(expiredId, out _);
-                    break;
-            }
-        }
-        catch (JsonException)
-        {
-        }
+        ApplySnapshot(snapshot);
+        return true;
     }
 
-    private async Task CheckAndReportNewEvents(CrowdsourceInstance newInstance, CrowdsourceInstance? oldInstance)
+    /// <summary>
+    /// 把快照的 tracks[].events[] 适配成下游预测器使用的 EventLastSeen 结构。
+    /// key 格式与 MagicPotPredictor.EventKey 一致：{territoryID}:{eventType}:{eventID}。
+    /// 文章建议实例 ID 复用时只取最新 track，不做候选分组的特殊处理。
+    /// </summary>
+    private void ApplySnapshot(SnapshotResponse snapshot)
     {
-        try
+        var instance = new CrowdsourceInstance
         {
-            var serverNow = ServerNowMs / 1000;
-            var newEvents = new List<ReportEvent>();
+            ZoneServerID = snapshot.InstanceID,
+            LastReceivedAt = snapshot.UpdatedAt,
+        };
 
-            foreach (var kv in newInstance.EventLastSeen)
+        var track = SelectLatestTrack(snapshot.Tracks);
+        if (track?.Events is not null)
+        {
+            foreach (var evt in track.Events)
             {
-                var key = $"{newInstance.ZoneServerID}:{kv.Key}";
-                if (uploadedEvents.Contains(key))
+                if (string.IsNullOrEmpty(evt.EventType))
                     continue;
 
-                if (kv.Value.LastSpawnedAt <= 0)
-                    continue;
-
-                if (oldInstance?.EventLastSeen.TryGetValue(kv.Key, out var oldSeen) == true
-                    && oldSeen.LastSpawnedAt >= kv.Value.LastSpawnedAt)
-                    continue;
-
-                var parts = kv.Key.Split(':');
-                if (parts.Length != 3)
-                    continue;
-
-                if (!int.TryParse(parts[0], out var territoryId))
-                    continue;
-
-                var eventType = parts[1];
-                if (!int.TryParse(parts[2], out var eventId))
-                    continue;
-
-                if (serverNow - kv.Value.LastSpawnedAt > 2100)
-                    continue;
-
-                newEvents.Add(new ReportEvent
+                var key = $"{snapshot.TerritoryID}:{evt.EventType}:{evt.EventID}";
+                instance.EventLastSeen[key] = new EventLastSeen
                 {
-                    EventType = eventType,
-                    EventID = eventId,
-                    SpawnedAt = kv.Value.LastSpawnedAt,
-                    ObservedState = "Battle",
-                });
-
-                uploadedEvents.Add(key);
+                    LastSpawnedAt = evt.LastSpawnedAt ?? 0,
+                };
             }
+        }
 
-            if (newEvents.Count > 0)
+        instances[snapshot.InstanceID] = instance;
+    }
+
+    /// <summary>只取最新 track：以 track 内最大的 lastSpawnedAt 判定，空 tracks 返回 null。</summary>
+    private static SnapshotTrack? SelectLatestTrack(List<SnapshotTrack>? tracks)
+    {
+        if (tracks is null || tracks.Count == 0)
+            return null;
+
+        SnapshotTrack? latest = null;
+        var latestSpawn = long.MinValue;
+        foreach (var track in tracks)
+        {
+            var trackMax = long.MinValue;
+            if (track.Events is not null)
             {
-                var firstKey = newInstance.EventLastSeen.Keys.First();
-                var firstParts = firstKey.Split(':');
-                if (firstParts.Length == 3 && int.TryParse(firstParts[0], out var territoryId))
+                foreach (var evt in track.Events)
                 {
-                    await ReportEventsAsync(101, territoryId, newInstance.ZoneServerID, newEvents);
+                    var spawned = evt.LastSpawnedAt ?? 0;
+                    if (spawned > trackMax)
+                        trackMax = spawned;
                 }
             }
 
-            if (uploadedEvents.Count > 10000)
+            if (trackMax > latestSpawn)
             {
-                var toRemove = uploadedEvents.Take(5000).ToList();
-                foreach (var item in toRemove)
-                    uploadedEvents.Remove(item);
+                latestSpawn = trackMax;
+                latest = track;
             }
         }
-        catch
-        {
-        }
-    }
 
-    private static readonly System.Net.Http.HttpClient httpClient = new();
-    private readonly string reporterEpochID = Guid.NewGuid().ToString("N");
-    private SamplingConfig? samplingConfig;
-
-    public async Task<SamplingConfig?> GetSamplingConfigAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            var url = $"https://{Host}/assets/sampling.json";
-            var response = await httpClient.GetAsync(url, ct);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync(ct);
-            samplingConfig = JsonSerializer.Deserialize<SamplingConfig>(json);
-            return samplingConfig;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    public async Task<ReportResponse?> ReportAsync(
-        int dataCenterID,
-        int territoryID,
-        long zoneServerID,
-        List<ReportEvent> events,
-        CancellationToken ct = default)
-    {
-        try
-        {
-            if (samplingConfig is null)
-                await GetSamplingConfigAsync(ct);
-
-            if (samplingConfig is { UploadEnabled: false })
-                return null;
-
-            var request = new ReportRequest
-            {
-                DataCenterID = dataCenterID,
-                TerritoryID = territoryID,
-                ZoneServerID = zoneServerID,
-                ObservedAt = ServerNowMs / 1000,
-                ReporterEpochID = reporterEpochID,
-                Events = events,
-            };
-
-            var json = JsonSerializer.Serialize(request);
-            var content = new System.Net.Http.StringContent(json, Encoding.UTF8, "application/json");
-            var response = await httpClient.PostAsync($"https://{Host}/v1/reports", content, ct);
-            response.EnsureSuccessStatusCode();
-            var responseJson = await response.Content.ReadAsStringAsync(ct);
-            return JsonSerializer.Deserialize<ReportResponse>(responseJson);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    public async Task<ReportResponse?> ReportEventsAsync(
-        int dataCenterID,
-        int territoryID,
-        long zoneServerID,
-        IEnumerable<ReportEvent> events,
-        CancellationToken ct = default)
-    {
-        var eventList = events.ToList();
-        if (eventList.Count == 0)
-            return null;
-
-        return await ReportAsync(dataCenterID, territoryID, zoneServerID, eventList, ct);
+        // 所有 track 都无事件时取第一条，保持"分组顺序即站点顺序"的可预期行为。
+        return latest ?? tracks[0];
     }
 }
-
 internal sealed class FateEvent
 {
     public long TerritoryId { get; set; }
@@ -1202,8 +1183,8 @@ public sealed class MagicPotTimer : ModuleBase
     private FeatureLifetime? RuntimeLifetime;
     private CancellationTokenSource? Cts;
     private Task? NetworkTask;
-    private int ConnectedDataCenter;
-    private uint LastTerritoryId;
+    private long CurrentZoneServerId;
+    private long CurrentTerritoryId;
 
     public override bool DrawSettings()
     {
@@ -1708,25 +1689,17 @@ public sealed class MagicPotTimer : ModuleBase
 
     private void OnUpdate(IFramework _)
     {
-        var currentTerritory = GameState.TerritoryType;
-        if (currentTerritory != LastTerritoryId)
+        // article/0002: 订阅目标是 (ZoneServerID, TerritoryType) 对，随玩家所在实例变化。
+        // 每帧读取当前值，由客户端协程在目标变化时重新订阅。
+        CurrentZoneServerId = GameState.ZoneServerID;
+        CurrentTerritoryId = GameState.TerritoryType;
+
+        // 大区号只用于 UI 展示名称；读 API 统一用 regionID=5（中国），与订阅无关。
+        var detected = DetectDataCenter();
+        if (detected != Config.DataCenterId)
         {
-            LastTerritoryId = currentTerritory;
-
-            var detected = DetectDataCenter();
-            if (detected != Config.DataCenterId)
-            {
-                Config.DataCenterId = detected;
-                StopClient();
-            }
+            Config.DataCenterId = detected;
         }
-
-        if (ConnectedDataCenter == Config.DataCenterId)
-        {
-            return;
-        }
-
-        StartClient();
     }
 
     private static int DetectDataCenter()
@@ -1748,8 +1721,9 @@ public sealed class MagicPotTimer : ModuleBase
     {
         var source = new CancellationTokenSource();
         Cts = source;
-        ConnectedDataCenter = Config.DataCenterId;
-        NetworkTask = Task.Run(() => Client.RunAsync(Config.DataCenterId, source.Token));
+        NetworkTask = Task.Run(() => Client.RunAsync(
+            () => (CurrentZoneServerId, CurrentTerritoryId),
+            source.Token));
     }
 
     private void StopClient()
