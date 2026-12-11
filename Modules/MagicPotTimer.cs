@@ -11,19 +11,19 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI;
+using OmniToolbox.Commands;
 using OmniToolbox.Common.Module.Abstractions;
 using OmniToolbox.Common.Module.Enums;
 using OmniToolbox.Common.Module.Models;
 using OmniToolbox.Host;
-using OmniToolbox.Lifecycle;
 using OmniToolbox.UI;
 using OmniToolbox.UI.Controls;
 using OmniToolbox.UI.Theme;
 using OmenTools.OmenService;
+using TreeTools.Lifecycle;
 
 namespace OmniToolbox.TreeHouseOnline;
 
@@ -1135,14 +1135,15 @@ internal static class ChatHelper
         }
     }
 }
-
 internal sealed class MagicPotTimerPanel
 {
     private readonly MagicPotTimerConfig Config;
+    private readonly Func<string, string> Tr;
 
-    public MagicPotTimerPanel(MagicPotTimerConfig config)
+    public MagicPotTimerPanel(MagicPotTimerConfig config, Func<string, string> tr)
     {
         Config = config;
+        Tr = tr;
     }
 
     public bool Draw()
@@ -1150,7 +1151,7 @@ internal sealed class MagicPotTimerPanel
         var changed = false;
 
         var show = Config.ShowOverlay;
-        if (OmniControls.Checkbox("显示悬浮窗", ref show))
+        if (OmniControls.Checkbox(Tr("ShowOverlay"), ref show))
         {
             Config.ShowOverlay = show;
             changed = true;
@@ -1159,92 +1160,145 @@ internal sealed class MagicPotTimerPanel
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-        ImGui.TextWrapped("数据来自紧急遭遇战众包网（ce-crowdsource.atmoomen.top），依赖同实例玩家上报。");
+        ImGui.TextWrapped(Tr("DataSourceNote"));
 
         return changed;
     }
 }
 
-public sealed class MagicPotTimer : ModuleBase
+[ModuleApiVersion(1)]
+public sealed class MagicPotTimer : OmniModuleBase
 {
     public override ModuleInfo Info { get; } = new()
     {
-        Title = "众包史官",
-        Description = "依赖众包网及本地数据进行CD记录及播报，支持一键喊话报时。覆盖新月岛、优雷卡、天佑女王。",
         Category = ModuleCategory.Daily,
-        Author = "斯菲因"
+        Author = "斯菲因",
+        Commands =
+        [
+            new("CmdToggle", OmniCommandCatalog.FormatModule(nameof(MagicPotTimer), "sg")),
+            new("CmdReportCE", OmniCommandCatalog.FormatModule(nameof(MagicPotTimer), "sgce")),
+            new("CmdReportPot", OmniCommandCatalog.FormatModule(nameof(MagicPotTimer), "sggz")),
+        ]
     };
+
+    public override ModuleLocalization Localization { get; } = ModuleLocalization.Create(
+        new Dictionary<string, string>
+        {
+            ["Title"] = "众包史官",
+            ["Description"] = "依赖众包网及本地数据进行CD记录及播报，支持一键喊话报时。覆盖新月岛、优雷卡、天佑女王。",
+            ["CmdToggle"] = "切换悬浮窗显示",
+            ["CmdReportCE"] = "喊话各 CE 的出现时间（CD 1 小时）",
+            ["CmdReportPot"] = "喊话魔法罐的预测出现时间",
+            ["ShowOverlay"] = "显示悬浮窗",
+            ["DataSourceNote"] = "数据来自紧急遭遇战众包网（ce-crowdsource.atmoomen.top），依赖同实例玩家上报。",
+            ["InstanceId"] = "实例 ID:",
+            ["NotDetected"] = "未检测到",
+            ["Crowdsource"] = "众包网:",
+            ["Connected"] = "已连接",
+            ["Connecting"] = "连接中...",
+            ["NoInstanceId"] = "未检测到副本实例 ID。请进入特殊场景探索区域，或在设置中关闭自动检测并手动填写实例 ID。",
+            ["NoData"] = "实例 {0} 暂无众包数据。\n（需要同实例内有其他玩家上报）",
+            ["Area常风之地"] = "常风之地",
+            ["Area恒冰之地"] = "恒冰之地",
+            ["Area涌火之地"] = "涌火之地",
+            ["Area丰水之地"] = "丰水之地",
+            ["Area南方博兹雅战线"] = "南方博兹雅战线",
+            ["Area扎杜诺尔高原"] = "扎杜诺尔高原",
+            ["AreaGeneric"] = "区域 {0}",
+            ["ChapterSouth"] = "南征之章",
+            ["ChapterNorth"] = "北征之章",
+            ["ReportTime"] = "报时",
+            ["Bunny"] = "幸福兔",
+            ["PotPrediction"] = "魔法罐预测",
+            ["PredictionInactive"] = "预测未激活（数据过旧）",
+            ["NextRefresh"] = "下次刷新({0}): {1}  ({2})",
+            ["PotUpper"] = "上罐",
+            ["PotLower"] = "下罐",
+            ["TableHeaderName"] = "名称",
+            ["TableHeaderLastSeen"] = "上次出现",
+            ["TableHeaderCanTrigger"] = "可触发时间",
+            ["TableHeaderPredictTime"] = "预测出现时间",
+            ["Unknown"] = "未知",
+            ["CanTrigger"] = "可触发",
+            ["TimeAfter"] = "{0}后",
+            ["CD1Hour"] = "CD为1小时",
+            ["CD2Hour"] = "CD为2小时",
+            ["EventCanTrigger"] = "{0} 可触发",
+            ["EventWithTime"] = "{0} {1}",
+            ["ReportCEHeader"] = "以下为各CE的出现时间（CD为1小时）{0}",
+            ["ReportEventHeader"] = "以下为各事件的出现时间（{0}）{1}",
+            ["ReportPot"] = "{0} {1}",
+            ["DCLiXingNiao"] = "陆行鸟",
+            ["DCMoogle"] = "莫古力",
+            ["DCCat"] = "猫小胖",
+            ["DCDog"] = "豆豆柴",
+            ["DCGeneric"] = "大区{0}",
+        });
 
     public override bool HasSettings => true;
 
-    private MagicPotTimerConfig Config = new();
-    private readonly MagicPotClient Client = new();
+    private MagicPotTimerConfig config = new();
+    private MagicPotClient Client = new();
     private MagicPotTimerPanel? Panel;
-    private FeatureLifetime? RuntimeLifetime;
     private CancellationTokenSource? Cts;
     private Task? NetworkTask;
     private long CurrentZoneServerId;
     private long CurrentTerritoryId;
 
+    private string T(string key) => OmniLoc.Get(this, key);
+
     public override bool DrawSettings()
     {
-        Panel ??= new MagicPotTimerPanel(Config);
+        Panel ??= new MagicPotTimerPanel(config, T);
         return Panel.Draw();
     }
 
-    protected override void OnEnable()
+    public override bool TryHandleCommand(string arguments)
     {
-        var lifetime = new FeatureLifetime();
-
-        try
+        if (string.Equals(arguments, "sg", StringComparison.OrdinalIgnoreCase))
         {
-            Panel ??= new MagicPotTimerPanel(Config);
-
-            if (!FrameworkManager.Instance().Reg(OnUpdate))
-            {
-                throw new InvalidOperationException("MagicPotTimer framework registration failed.");
-            }
-            lifetime.Add(() => FrameworkManager.Instance().Unreg(OnUpdate));
-
-            DalamudServices.PluginInterface.UiBuilder.Draw += DrawOverlay;
-            lifetime.Add(() => DalamudServices.PluginInterface.UiBuilder.Draw -= DrawOverlay);
-
-            CommandManager.Instance().AddSubCommand("sg", new CommandInfo(OnToggleOverlay));
-            lifetime.Add(() => CommandManager.Instance().RemoveSubCommand("sg"));
-
-            CommandManager.Instance().AddSubCommand("sgce", new CommandInfo(OnReportCE));
-            lifetime.Add(() => CommandManager.Instance().RemoveSubCommand("sgce"));
-
-            CommandManager.Instance().AddSubCommand("sggz", new CommandInfo(OnReportPot));
-            lifetime.Add(() => CommandManager.Instance().RemoveSubCommand("sggz"));
-
-            StartClient();
-
-            RuntimeLifetime = lifetime;
+            ToggleOverlay();
+            return true;
         }
-        catch
+        if (string.Equals(arguments, "sgce", StringComparison.OrdinalIgnoreCase))
         {
-            RuntimeLifetime = null;
-            lifetime.Dispose();
-            throw;
+            ReportCE();
+            return true;
         }
+        if (string.Equals(arguments, "sggz", StringComparison.OrdinalIgnoreCase))
+        {
+            ReportPot();
+            return true;
+        }
+        return false;
     }
 
-    protected override void OnDisable()
+    protected override void OnStart(FeatureLifetime activation)
+    {
+        activation.OnStopping(() => FrameworkManager.Instance().Unreg(OnUpdate));
+        if (!FrameworkManager.Instance().Reg(OnUpdate))
+        {
+            throw new InvalidOperationException("MagicPotTimer framework registration failed.");
+        }
+
+        activation.OnStopping(() => DalamudServices.PluginInterface.UiBuilder.Draw -= DrawOverlay);
+        DalamudServices.PluginInterface.UiBuilder.Draw += DrawOverlay;
+
+        activation.OnStopping(StopClient);
+        StartClient();
+    }
+
+    protected override void OnStop()
     {
         StopClient();
-
-        var lifetime = RuntimeLifetime;
-        RuntimeLifetime = null;
-        lifetime?.Dispose();
     }
 
-    private void OnToggleOverlay(string command, string arguments)
+    private void ToggleOverlay()
     {
-        Config.ShowOverlay = !Config.ShowOverlay;
+        config.ShowOverlay = !config.ShowOverlay;
     }
 
-    private void OnReportCE(string command, string arguments)
+    private void ReportCE()
     {
         var targetId = GameState.ZoneServerID;
         if (targetId == 0) return;
@@ -1269,13 +1323,13 @@ public sealed class MagicPotTimer : ModuleBase
                 var parts = knownEvents.Select(evt =>
                 {
                     var elapsed = serverNow - evt.LastSpawnedAt;
-                    if (elapsed >= 3600) return $"{evt.Name} 可触发";
-                    return $"{evt.Name} {FormatTime(evt.LastSpawnedAt)}";
+                    if (elapsed >= 3600) return string.Format(T("EventCanTrigger"), evt.Name);
+                    return string.Format(T("EventWithTime"), evt.Name, FormatTime(evt.LastSpawnedAt));
                 }).ToList();
 
                 if (parts.Count > 0)
                 {
-                    var msg = $"以下为各CE的出现时间（CD为1小时）{string.Join(" || ", parts)}";
+                    var msg = string.Format(T("ReportCEHeader"), string.Join(" || ", parts));
                     ChatHelper.SendShoutMessage(msg);
                 }
             }
@@ -1287,34 +1341,30 @@ public sealed class MagicPotTimer : ModuleBase
                 var territoryId = kv.Key;
                 var events = kv.Value;
                 var isEureka = territoryId is 732 or 763 or 795 or 827;
-                var cdLabel = territoryId switch
-                {
-                    920 or 975 => "CD为1小时",
-                    _ => "CD为2小时",
-                };
+                var cdLabel = territoryId is 920 or 975 ? T("CD1Hour") : T("CD2Hour");
 
                 var nmEvents = isEureka
-                    ? events.Where(e => !e.Name.Contains("幸福兔")).ToList()
+                    ? events.Where(e => !e.Name.Contains(T("Bunny"))).ToList()
                     : events;
 
                 var knownEvents = nmEvents.Where(e => e.LastSpawnedAt > 0).ToList();
                 var parts = knownEvents.Select(evt =>
                 {
                     var elapsed = serverNow - evt.LastSpawnedAt;
-                    if (elapsed >= evt.CooldownSeconds) return $"{evt.Name} 可触发";
-                    return $"{evt.Name} {FormatTime(evt.LastSpawnedAt)}";
+                    if (elapsed >= evt.CooldownSeconds) return string.Format(T("EventCanTrigger"), evt.Name);
+                    return string.Format(T("EventWithTime"), evt.Name, FormatTime(evt.LastSpawnedAt));
                 }).ToList();
 
                 if (parts.Count > 0)
                 {
-                    var msg = $"以下为各事件的出现时间（{cdLabel}）{string.Join(" || ", parts)}";
+                    var msg = string.Format(T("ReportEventHeader"), cdLabel, string.Join(" || ", parts));
                     ChatHelper.SendShoutMessage(msg);
                 }
             }
         }
     }
 
-    private void OnReportPot(string command, string arguments)
+    private void ReportPot()
     {
         var targetId = GameState.ZoneServerID;
         if (targetId == 0) return;
@@ -1329,8 +1379,8 @@ public sealed class MagicPotTimer : ModuleBase
         var predictions = MagicPotPredictor.Predict(instance, serverNow);
         var filteredPredictions = predictions.Where(p =>
         {
-            if (currentTerritoryId == 1252) return p.AreaName == "南征之章";
-            if (currentTerritoryId == 1346) return p.AreaName == "北征之章";
+            if (currentTerritoryId == 1252) return p.AreaName == T("ChapterSouth");
+            if (currentTerritoryId == 1346) return p.AreaName == T("ChapterNorth");
             return true;
         }).ToList();
 
@@ -1340,21 +1390,21 @@ public sealed class MagicPotTimer : ModuleBase
 
             var nextPot = p.Events.FirstOrDefault(e => e.IsNext);
             var potLabel = nextPot?.Name.Contains("上") == true
-                ? "上罐"
-                : nextPot?.Name.Contains("下") == true ? "下罐" : "";
+                ? T("PotUpper")
+                : nextPot?.Name.Contains("下") == true ? T("PotLower") : "";
 
             var timeStr = FormatTime(p.RefreshAt);
-            ChatHelper.SendShoutMessage($"{potLabel} {timeStr}");
+            ChatHelper.SendShoutMessage(string.Format(T("ReportPot"), potLabel, timeStr));
         }
     }
 
     private void DrawOverlay()
     {
-        if (!Config.ShowOverlay) return;
+        if (!config.ShowOverlay) return;
 
         ImGui.SetNextWindowSize(new Vector2(OmniTheme.Scale(380f), OmniTheme.Scale(300f)), ImGuiCond.FirstUseEver);
-        var open = Config.ShowOverlay;
-        if (!ImGui.Begin("众包史官", ref open, ImGuiWindowFlags.NoScrollbar))
+        var open = config.ShowOverlay;
+        if (!ImGui.Begin(T("Title"), ref open, ImGuiWindowFlags.NoScrollbar))
         {
             ImGui.End();
             return;
@@ -1365,7 +1415,7 @@ public sealed class MagicPotTimer : ModuleBase
 
         if (!open)
         {
-            Config.ShowOverlay = false;
+            config.ShowOverlay = false;
         }
     }
 
@@ -1373,34 +1423,34 @@ public sealed class MagicPotTimer : ModuleBase
     {
         var targetId = GameState.ZoneServerID;
 
-        var dcName = GetDataCenterName(Config.DataCenterId);
+        var dcName = GetDataCenterName(config.DataCenterId);
 
-        ImGui.Text("实例 ID:");
+        ImGui.Text(T("InstanceId"));
         ImGui.SameLine();
-        ImGui.TextColored(new Vector4(0.9f, 0.75f, 0.3f, 1f), targetId > 0 ? targetId.ToString() : "未检测到");
+        ImGui.TextColored(new Vector4(0.9f, 0.75f, 0.3f, 1f), targetId > 0 ? targetId.ToString() : T("NotDetected"));
         if (!string.IsNullOrEmpty(dcName))
         {
             ImGui.SameLine();
             ImGui.TextDisabled($"({dcName})");
         }
 
-        ImGui.Text("众包网:");
+        ImGui.Text(T("Crowdsource"));
         ImGui.SameLine();
         ImGui.TextColored(
             Client.IsConnected ? new Vector4(0.3f, 0.9f, 0.4f, 1f) : new Vector4(0.9f, 0.3f, 0.3f, 1f),
-            Client.IsConnected ? "已连接" : "连接中...");
+            Client.IsConnected ? T("Connected") : T("Connecting"));
 
         ImGui.Separator();
 
         if (targetId == 0)
         {
-            ImGui.TextWrapped("未检测到副本实例 ID。请进入特殊场景探索区域，或在设置中关闭自动检测并手动填写实例 ID。");
+            ImGui.TextWrapped(T("NoInstanceId"));
             return;
         }
 
         if (!Client.Instances.TryGetValue(targetId, out var instance))
         {
-            ImGui.TextWrapped($"实例 {targetId} 暂无众包数据。\n（需要同实例内有其他玩家上报）");
+            ImGui.TextWrapped(string.Format(T("NoData"), targetId));
             return;
         }
 
@@ -1429,30 +1479,17 @@ public sealed class MagicPotTimer : ModuleBase
             if (!allFateEvents.TryGetValue(territoryId, out var events))
                 continue;
 
-            var areaName = territoryId switch
-            {
-                732 => "常风之地",
-                763 => "恒冰之地",
-                795 => "涌火之地",
-                827 => "丰水之地",
-                920 => "南方博兹雅战线",
-                975 => "扎杜诺尔高原",
-                _ => $"区域 {territoryId}",
-            };
+            var areaName = GetAreaName(territoryId);
 
             var isEureka = territoryId is 732 or 763 or 795 or 827;
-            var cdLabel = areaName switch
-            {
-                "南方博兹雅战线" or "扎杜诺尔高原" => "CD为1小时",
-                _ => "CD为2小时",
-            };
+            var cdLabel = territoryId is 920 or 975 ? T("CD1Hour") : T("CD2Hour");
 
             var nmEvents = isEureka
-                ? events.Where(e => !e.Name.Contains("幸福兔")).ToList()
+                ? events.Where(e => !e.Name.Contains(T("Bunny"))).ToList()
                 : events;
 
             var bunnyEvents = isEureka
-                ? events.Where(e => e.Name.Contains("幸福兔")).ToList()
+                ? events.Where(e => e.Name.Contains(T("Bunny"))).ToList()
                 : new List<FateEvent>();
 
             ImGui.TextColored(new Vector4(0.55f, 0.85f, 1f, 1f), $"■ {areaName}");
@@ -1465,22 +1502,18 @@ public sealed class MagicPotTimer : ModuleBase
                 {
                     var elapsed = serverNow - evt.LastSpawnedAt;
                     if (elapsed >= evt.CooldownSeconds)
-                        return $"{evt.Name} 可触发";
-                    return $"{evt.Name} {FormatTime(evt.LastSpawnedAt)}";
+                        return string.Format(T("EventCanTrigger"), evt.Name);
+                    return string.Format(T("EventWithTime"), evt.Name, FormatTime(evt.LastSpawnedAt));
                 }).ToList();
 
                 if (parts.Count > 0)
                 {
-                    var msg = $"以下为各事件的出现时间（{cdLabel}）{string.Join(" || ", parts)}";
+                    var msg = string.Format(T("ReportEventHeader"), cdLabel, string.Join(" || ", parts));
                     ChatHelper.SendShoutMessage(msg);
                 }
             }
 
-            var areaCooldown = areaName switch
-            {
-                "南方博兹雅战线" or "扎杜诺尔高原" => 3600,
-                _ => 7200,
-            };
+            var areaCooldown = territoryId is 920 or 975 ? 3600 : 7200;
 
             DrawEventTableHeader();
             DrawEventTableRows(nmEvents, serverNow, areaCooldown);
@@ -1490,7 +1523,7 @@ public sealed class MagicPotTimer : ModuleBase
 
             if (bunnyEvents.Count > 0)
             {
-                ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), $"■ 幸福兔");
+                ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), $"■ {T("Bunny")}");
                 DrawEventTableHeader();
                 DrawEventTableRows(bunnyEvents, serverNow, 600);
                 DrawEventTableEnd();
@@ -1498,6 +1531,17 @@ public sealed class MagicPotTimer : ModuleBase
             }
         }
     }
+
+    private string GetAreaName(long territoryId) => territoryId switch
+    {
+        732 => T("Area常风之地"),
+        763 => T("Area恒冰之地"),
+        795 => T("Area涌火之地"),
+        827 => T("Area丰水之地"),
+        920 => T("Area南方博兹雅战线"),
+        975 => T("Area扎杜诺尔高原"),
+        _ => string.Format(T("AreaGeneric"), territoryId),
+    };
 
     private void DrawOccultCrescent(
         Dictionary<long, List<FateEvent>> allFateEvents,
@@ -1515,9 +1559,9 @@ public sealed class MagicPotTimer : ModuleBase
 
             var chapterName = territoryId switch
             {
-                1252 => "南征之章",
-                1346 => "北征之章",
-                _ => $"区域 {territoryId}",
+                1252 => T("ChapterSouth"),
+                1346 => T("ChapterNorth"),
+                _ => string.Format(T("AreaGeneric"), territoryId),
             };
 
             var ceEvents = events.Where(e => e.EventType == "CE").ToList();
@@ -1532,13 +1576,13 @@ public sealed class MagicPotTimer : ModuleBase
                 {
                     var elapsed = serverNow - evt.LastSpawnedAt;
                     if (elapsed >= 3600)
-                        return $"{evt.Name} 可触发";
-                    return $"{evt.Name} {FormatTime(evt.LastSpawnedAt)}";
+                        return string.Format(T("EventCanTrigger"), evt.Name);
+                    return string.Format(T("EventWithTime"), evt.Name, FormatTime(evt.LastSpawnedAt));
                 }).ToList();
 
                 if (parts.Count > 0)
                 {
-                    var msg = $"以下为各CE的出现时间（CD为1小时）{string.Join(" || ", parts)}";
+                    var msg = string.Format(T("ReportCEHeader"), string.Join(" || ", parts));
                     ChatHelper.SendShoutMessage(msg);
                 }
             }
@@ -1552,15 +1596,15 @@ public sealed class MagicPotTimer : ModuleBase
         var predictions = MagicPotPredictor.Predict(instance, serverNow);
         var filteredPredictions = predictions.Where(p =>
         {
-            if (currentTerritoryId == 1252) return p.AreaName == "南征之章";
-            if (currentTerritoryId == 1346) return p.AreaName == "北征之章";
+            if (currentTerritoryId == 1252) return p.AreaName == T("ChapterSouth");
+            if (currentTerritoryId == 1346) return p.AreaName == T("ChapterNorth");
             return true;
         }).ToList();
 
         if (filteredPredictions.Count > 0)
         {
             ImGui.Separator();
-            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), "■ 魔法罐预测");
+            ImGui.TextColored(new Vector4(1f, 0.85f, 0.3f, 1f), $"■ {T("PotPrediction")}");
 
             foreach (var p in filteredPredictions)
             {
@@ -1569,23 +1613,23 @@ public sealed class MagicPotTimer : ModuleBase
                     var remain = p.RefreshAt - serverNow;
                     var nextPot = p.Events.FirstOrDefault(e => e.IsNext);
                     var potLabel = nextPot?.Name.Contains("上") == true
-                        ? "上罐"
-                        : nextPot?.Name.Contains("下") == true ? "下罐" : "";
+                        ? T("PotUpper")
+                        : nextPot?.Name.Contains("下") == true ? T("PotLower") : "";
 
                     ImGui.TextColored(
                         new Vector4(0.3f, 1f, 0.5f, 1f),
-                        $"下次刷新({potLabel}): {FormatCountdown(remain)}  ({FormatTime(p.RefreshAt)})");
+                        string.Format(T("NextRefresh"), potLabel, FormatCountdown(remain), FormatTime(p.RefreshAt)));
                     ImGui.SameLine();
 
                     if (OmniControls.SmallButton("报时##pot", false))
                     {
                         var timeStr = FormatTime(p.RefreshAt);
-                        ChatHelper.SendShoutMessage($"{potLabel} {timeStr}");
+                        ChatHelper.SendShoutMessage(string.Format(T("ReportPot"), potLabel, timeStr));
                     }
                 }
                 else
                 {
-                    ImGui.TextDisabled("预测未激活（数据过旧）");
+                    ImGui.TextDisabled(T("PredictionInactive"));
                 }
 
                 var potEvents = p.Events.Select(e => new FateEvent
@@ -1598,7 +1642,7 @@ public sealed class MagicPotTimer : ModuleBase
                     IsNext = e.IsNext,
                 }).ToList();
 
-                DrawEventTableHeader("预测出现时间");
+                DrawEventTableHeader(T("TableHeaderPredictTime"));
                 DrawEventTableRows(potEvents, serverNow, 1800, showPredictTime: true);
                 DrawEventTableEnd();
             }
@@ -1618,22 +1662,16 @@ public sealed class MagicPotTimer : ModuleBase
         return DateTimeOffset.FromUnixTimeSeconds(unixSeconds).ToLocalTime().ToString("HH:mm");
     }
 
-    private static string FormatAgo(long seconds)
+    private void DrawEventTableHeader(string? thirdColumn = null)
     {
-        if (seconds < 60) return $"{seconds}秒";
-        if (seconds < 3600) return $"{seconds / 60}分";
-        return $"{seconds / 3600}时";
-    }
-
-    private static void DrawEventTableHeader(string thirdColumn = "可触发时间")
-    {
+        thirdColumn ??= T("TableHeaderCanTrigger");
         ImGui.Columns(3, "eventTable", true);
         ImGui.SetColumnWidth(0, OmniTheme.Scale(200f));
         ImGui.SetColumnWidth(1, OmniTheme.Scale(90f));
         ImGui.SetColumnWidth(2, OmniTheme.Scale(90f));
-        ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), "名称");
+        ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), T("TableHeaderName"));
         ImGui.NextColumn();
-        ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), "上次出现");
+        ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), T("TableHeaderLastSeen"));
         ImGui.NextColumn();
         ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), thirdColumn);
         ImGui.NextColumn();
@@ -1642,7 +1680,7 @@ public sealed class MagicPotTimer : ModuleBase
 
     private static void DrawEventTableEnd() => ImGui.Columns(1);
 
-    private static void DrawEventTableRows(
+    private void DrawEventTableRows(
         List<FateEvent> events,
         long serverNow,
         int cooldownSeconds,
@@ -1659,9 +1697,9 @@ public sealed class MagicPotTimer : ModuleBase
 
             if (evt.LastSpawnedAt == 0)
             {
-                ImGui.TextDisabled("未知");
+                ImGui.TextDisabled(T("Unknown"));
                 ImGui.NextColumn();
-                ImGui.TextDisabled("未知");
+                ImGui.TextDisabled(T("Unknown"));
             }
             else
             {
@@ -1677,9 +1715,9 @@ public sealed class MagicPotTimer : ModuleBase
                 {
                     var canTrigger = elapsed >= cooldownSeconds;
                     if (canTrigger)
-                        ImGui.TextColored(new Vector4(0.3f, 1f, 0.5f, 1f), "可触发");
+                        ImGui.TextColored(new Vector4(0.3f, 1f, 0.5f, 1f), T("CanTrigger"));
                     else
-                        ImGui.Text(FormatCountdown(cooldownSeconds - elapsed) + "后");
+                        ImGui.Text(string.Format(T("TimeAfter"), FormatCountdown(cooldownSeconds - elapsed)));
                 }
             }
 
@@ -1696,9 +1734,9 @@ public sealed class MagicPotTimer : ModuleBase
 
         // 大区号只用于 UI 展示名称；读 API 统一用 regionID=5（中国），与订阅无关。
         var detected = DetectDataCenter();
-        if (detected != Config.DataCenterId)
+        if (detected != config.DataCenterId)
         {
-            Config.DataCenterId = detected;
+            config.DataCenterId = detected;
         }
     }
 
@@ -1708,13 +1746,13 @@ public sealed class MagicPotTimer : ModuleBase
         return dcId > 0 ? (int)dcId : 101;
     }
 
-    private static string GetDataCenterName(int dcId) => dcId switch
+    private string GetDataCenterName(int dcId) => dcId switch
     {
-        101 => "陆行鸟",
-        102 => "莫古力",
-        103 => "猫小胖",
-        104 => "豆豆柴",
-        _ => $"大区{dcId}",
+        101 => T("DCLiXingNiao"),
+        102 => T("DCMoogle"),
+        103 => T("DCCat"),
+        104 => T("DCDog"),
+        _ => string.Format(T("DCGeneric"), dcId),
     };
 
     private void StartClient()
@@ -1741,4 +1779,3 @@ public sealed class MagicPotTimer : ModuleBase
         NetworkTask = null;
     }
 }
-
