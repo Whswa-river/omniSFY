@@ -7,7 +7,7 @@
       "Author": "斯菲因",
       "Description": "依赖众包网及本地数据进行CD记录及播报，支持一键喊话报时。覆盖新月岛、优雷卡、天佑女王。",
       "Version": "1.1.0",
-      "MinimumOmniVersion": "1.1.1.8",
+      "MinimumOmniVersion": "1.1.8.2",
       "File": "Modules/MagicPotTimer.cs",
       "Sha256": "6CFED15CA8490ADD939CC4A4B64196A8CBC37629A52F90CE016D36E597E7E73F"
     }
