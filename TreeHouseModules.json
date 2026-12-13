@@ -5,11 +5,11 @@
       "InternalName": "MagicPotTimer",
       "Author": "斯菲因",
       "RepositoryURL": "https://github.com/Whswa-river/omniSFY",
-      "Version": "2.0.1",
+      "Version": "2.0.2",
       "ApiVersion": 1,
       "MinimumOmniVersion": "1.1.8.2",
       "File": "Modules/MagicPotTimer.cs",
-      "Sha256": "AEFCB9FBFDFEABDC2DC550D364895ACC39A252AC5349C4102208C294FDA14D53",
+      "Sha256": "1C4DAAB35964756FC1D2C6D0E5E280D8668B3EA2B4B68BCCDD1912402E394DC7",
       "Localization": {
         "Source": {
           "Title": "众包史官",

@@ -157,7 +157,21 @@ internal sealed class MagicPotClient
     private const int RetryBaseMs = 2000;
     private const int RetryMaxMs = 60_000;
 
-    private static readonly HttpClient httpClient = new();
+    // 与 TreeHouseModules.json 的 Version 保持一致：升版本时两处一起改。
+    public const string ModuleVersion = "2.0.2";
+    private const string RepositoryUrl = "https://github.com/Whswa-river/omniSFY";
+
+    // 请求头带上模块标识与版本，便于上游识别流量来源（公开只读接口，不带任何玩家信息）。
+    private static readonly HttpClient httpClient = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient();
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MagicPotTimer", ModuleVersion));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue($"(+{RepositoryUrl})"));
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return client;
+    }
 
     private readonly ConcurrentDictionary<long, CrowdsourceInstance> instances = new();
     private long serverTimeOffsetMs;
